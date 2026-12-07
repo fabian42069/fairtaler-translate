@@ -8,6 +8,7 @@ import { icon } from './icons.js';
 import { hasKanji, readingOf, kanjiMeanings } from './japanese.js';
 import { createIme } from './ime.js';
 import { createDraw } from './draw.js';
+import { AI_MODELS, getAiSettings, useAiModel, setDefaultAi, setAiField, isDefaultAi, currentAiLabel, aiReady, chat, testAi, systemPrompt, AiError } from './ai.js';
 import { PROVIDER_GROUPS, privacyTone, getProviderSettings, useProvider, setDefaultProvider, setProviderField, fieldKey, logoFor, providerName, translateText, isProviderError } from './providers.js';
 
 const $ = (id) => document.getElementById(id);
@@ -36,10 +37,7 @@ const state = {
   resultFor: null, // { text, sl, tl } the result belongs to
   picker: null, // 'src' | 'tgt' | null
   pickerFocus: 0,
-  history: store.get('history', []),
-  historyOn: store.get('historyOn', false), // off until the person turns it on
-  saved: store.get('saved', []),
-  drawer: null, // 'history' | 'saved' | null
+  drawer: null, // 'voices' | 'source' | 'ai' | null
 };
 
 /* ---------------- Elements ---------------- */
@@ -49,8 +47,8 @@ const el = {
   picker: $('picker'), pickerBody: $('picker-body'), pickerSearch: $('picker-search'),
   pickerBack: $('picker-back'), pickerClear: $('picker-clear'), panes: $('panes'),
   listenSrc: $('listen-src'), listenTgt: $('listen-tgt'), copy: $('copy'),
-  save: $('save'), info: $('info'), infoPop: $('info-pop'), infoClose: $('info-close'), infoEmpty: $('info-empty'), infoTitle: $('info-title'), jpCredit: $('jp-credit'), jpExtra: $('jp-extra'), jpReading: $('jp-reading'), jpKanji: $('jp-kanji'), tgtFoot: $('tgt-foot'),
-  drawer: $('drawer'), historySwitch: $('history-switch'), scrim: $('scrim'), drawerTitle: $('drawer-title'),
+  info: $('info'), infoPop: $('info-pop'), infoClose: $('info-close'), infoEmpty: $('info-empty'), infoTitle: $('info-title'), jpCredit: $('jp-credit'), jpExtra: $('jp-extra'), jpReading: $('jp-reading'), jpKanji: $('jp-kanji'), tgtFoot: $('tgt-foot'),
+  drawer: $('drawer'), scrim: $('scrim'), drawerTitle: $('drawer-title'),
   drawerList: $('drawer-list'), drawerTools: $('drawer-tools'), drawerClose: $('drawer-close'),
   toast: $('toast'),
 };
@@ -372,7 +370,8 @@ async function run() {
       renderLangbar();
     }
     showResult(r.text, { text, sl, tl });
-    scheduleHistory();
+    // The AI panel follows new translations until a chat has started.
+    if (ai.open && !ai.messages.length && !ai.controller) ai.context = aiContextNow();
   } catch (err) {
     if (err.name === 'AbortError' || my !== seq) return;
     state.result = '';
@@ -383,7 +382,6 @@ async function run() {
       : isProviderError(err) ? err.message
       : `Translation isn’t available right now (${providerName(getProviderSettings().id)}). Please try again in a moment.`;
     el.tgtFoot.hidden = true;
-    el.save.hidden = true;
     jpSeq++;
     el.jpExtra.hidden = true;
   }
@@ -396,18 +394,15 @@ function showResult(text, meta) {
     el.output.className = 'output is-empty';
     el.output.textContent = 'Translation';
     el.tgtFoot.hidden = true;
-    el.save.hidden = true;
     closeInfo();
   } else {
     el.output.className = 'output';
     el.output.textContent = text;
     el.output.lang = meta ? meta.tl : '';
     el.tgtFoot.hidden = false;
-    el.save.hidden = false;
   }
   renderJapanese(text, meta);
   schedulePrepare(text, meta);
-  renderSaveButton();
   syncUrl();
 }
 
@@ -517,6 +512,8 @@ document.addEventListener('click', (e) => {
 });
 
 /* ---------------- Source input ---------------- */
+// The text box grows with the text. The page never gets taller than the screen:
+// when space runs out the translator stops growing and the text scrolls inside it.
 function autosize() {
   const top = el.source.scrollTop;
   el.source.style.height = 'auto';
@@ -623,81 +620,15 @@ async function listen(text, code, button) {
 el.listenSrc.addEventListener('click', () => listen(el.source.value, effectiveSource(), el.listenSrc));
 el.listenTgt.addEventListener('click', () => listen(state.result, state.tl, el.listenTgt));
 
-/* ---------------- Copy, save ---------------- */
+/* ---------------- Copy ---------------- */
 el.copy.addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(state.result); toast('Translation copied'); }
   catch { toast('Couldn’t copy the translation'); }
 });
 
-function currentEntry() {
-  const m = state.resultFor;
-  if (!m || !state.result) return null;
-  return { src: m.text, tgt: state.result, sl: m.sl === 'auto' ? (state.detected || 'auto') : m.sl, tl: m.tl };
-}
-const sameEntry = (a, b) => a.src === b.src && a.tl === b.tl && a.sl === b.sl;
-
-function renderSaveButton() {
-  const cur = currentEntry();
-  const on = !!cur && state.saved.some((s) => sameEntry(s, cur));
-  el.save.innerHTML = icon(on ? 'star' : 'starBorder');
-  el.save.classList.toggle('is-on', on);
-  el.save.setAttribute('aria-label', on ? 'Remove from saved' : 'Save translation');
-  el.save.setAttribute('aria-pressed', String(on));
-}
-
-el.save.addEventListener('click', () => {
-  const cur = currentEntry();
-  if (!cur) return;
-  const i = state.saved.findIndex((s) => sameEntry(s, cur));
-  if (i >= 0) { state.saved.splice(i, 1); toast('Removed from saved'); }
-  else { state.saved.unshift({ ...cur, at: Date.now() }); toast('Translation saved'); }
-  store.set('saved', state.saved);
-  renderSaveButton();
-  if (state.drawer === 'saved') renderDrawer();
-});
-
-/* ---------------- History ---------------- */
-let historyTimer;
-function scheduleHistory() {
-  clearTimeout(historyTimer);
-  if (!state.historyOn) return;
-  historyTimer = setTimeout(() => {
-    const cur = currentEntry();
-    if (!cur || !cur.src.trim()) return;
-    const last = state.history[0];
-    if (last && sameEntry(last, cur)) return;
-    // Typing extends the previous entry instead of adding one per pause.
-    if (last && last.tl === cur.tl && (cur.src.startsWith(last.src) || last.src.startsWith(cur.src)) && Date.now() - last.at < 60000) {
-      state.history.shift();
-    }
-    state.history.unshift({ ...cur, at: Date.now() });
-    state.history = state.history.slice(0, 50);
-    store.set('history', state.history);
-    if (state.drawer === 'history') renderDrawer();
-  }, 1500);
-}
-
-/* ---------------- Drawer ---------------- */
-/* Saving history is a choice: the switch next to the History title. Turning it
- * off stops new entries; what is already saved stays until it's cleared. */
-function renderHistorySwitch() {
-  el.historySwitch.setAttribute('aria-checked', String(state.historyOn));
-  el.historySwitch.classList.toggle('is-on', state.historyOn);
-}
-el.historySwitch.addEventListener('click', () => {
-  state.historyOn = !state.historyOn;
-  store.set('historyOn', state.historyOn);
-  renderHistorySwitch();
-  if (!state.historyOn) clearTimeout(historyTimer);
-  if (state.drawer === 'history') renderDrawer();
-  toast(state.historyOn ? 'History is on: new translations are saved' : 'History is off: new translations aren’t saved');
-});
-
 function openDrawer(kind) {
   state.drawer = kind;
-  el.drawerTitle.textContent = { history: 'History', saved: 'Saved', voices: 'Voices', source: 'Translation source' }[kind];
-  el.historySwitch.hidden = kind !== 'history';
-  renderHistorySwitch();
+  el.drawerTitle.textContent = { voices: 'Voices', source: 'Translation provider', ai: 'AI model' }[kind];
   el.drawer.classList.add('is-open');
   el.drawer.setAttribute('aria-hidden', 'false');
   el.scrim.hidden = false;
@@ -718,7 +649,7 @@ function renderSource() {
   const settings = getProviderSettings();
   const intro = document.createElement('p');
   intro.className = 'voices-intro';
-  intro.textContent = 'Choose where your text is sent to be translated. Tapping a source uses it for this visit; “Make default” uses it every time you open the page. For your safety the page can only reach the services listed here and servers on this computer.';
+  intro.textContent = 'Choose where your text is sent to be translated. Tapping a provider uses it for this visit; “Make default” uses it every time you open the page. For your safety the page can only reach the services listed here and servers on this computer.';
 
   const sections = PROVIDER_GROUPS.map((group) => {
     const sec = document.createElement('section');
@@ -814,7 +745,7 @@ function renderSource() {
           def.addEventListener('click', () => {
             setDefaultProvider(p.id);
             renderSource();
-            toast(`${p.name} is now your default source`);
+            toast(`${p.name} is now your default provider`);
           });
           actions.append(def);
         }
@@ -882,85 +813,12 @@ function renderDrawer() {
   const kind = state.drawer;
   if (kind === 'voices') { renderVoices(); return; }
   if (kind === 'source') { renderSource(); return; }
-  const list = kind === 'history' ? state.history : state.saved;
-  el.drawerTools.replaceChildren();
-  el.drawerList.replaceChildren();
-
-  if (list.length) {
-    const clearAll = document.createElement('button');
-    clearAll.type = 'button';
-    clearAll.className = 'text-btn';
-    clearAll.textContent = kind === 'history' ? 'Clear all history' : 'Remove all saved';
-    clearAll.addEventListener('click', () => {
-      if (kind === 'history') { state.history = []; store.set('history', []); }
-      else { state.saved = []; store.set('saved', []); renderSaveButton(); }
-      renderDrawer();
-    });
-    el.drawerTools.append(clearAll);
-  }
-
-  if (!list.length) {
-    const empty = document.createElement('div');
-    empty.className = 'drawer-empty';
-    empty.innerHTML = icon(kind === 'history' ? 'history' : 'starBorder', 48) + '<div></div>';
-    empty.lastChild.textContent = kind === 'saved' ? 'No saved translations yet'
-      : state.historyOn ? 'No past translations yet' : 'History is off. Turn on the switch next to the title to save new translations.';
-    el.drawerList.append(empty);
-    return;
-  }
-
-  list.forEach((item, i) => {
-    const row = document.createElement('div');
-    row.className = 'entry';
-    row.tabIndex = 0;
-    row.setAttribute('role', 'button');
-    row.innerHTML = `<div class="entry-langs"><span></span>${icon('back', 14)}<span></span></div><div class="entry-src"></div><div class="entry-tgt"></div>`;
-    const spans = row.querySelectorAll('.entry-langs span');
-    spans[0].textContent = nameOf(item.sl);
-    spans[1].textContent = nameOf(item.tl);
-    row.querySelector('.entry-src').textContent = item.src;
-    row.querySelector('.entry-tgt').textContent = item.tgt;
-
-    const del = document.createElement('button');
-    del.type = 'button';
-    del.className = 'icon-btn entry-del';
-    del.innerHTML = kind === 'history' ? icon('delete', 20) : icon('star', 20);
-    if (kind === 'saved') del.classList.add('is-on');
-    del.setAttribute('aria-label', kind === 'history' ? 'Remove from history' : 'Remove from saved');
-    del.addEventListener('click', (e) => {
-      e.stopPropagation();
-      list.splice(i, 1);
-      store.set(kind, list);
-      if (kind === 'saved') renderSaveButton();
-      renderDrawer();
-    });
-    row.append(del);
-
-    const load = () => {
-      state.sl = item.sl;
-      state.tl = item.tl;
-      if (item.sl !== 'auto') state.srcRecent = pushRecent(state.srcRecent, item.sl);
-      state.tgtRecent = pushRecent(state.tgtRecent, item.tl);
-      state.detected = null;
-      persistLangs();
-      el.source.value = item.src;
-      ime.commitAll();
-      showResult(item.tgt, { text: item.src, sl: item.sl, tl: item.tl });
-      closeDrawer();
-      closePicker();
-      renderLangbar();
-      onInput(false);
-    };
-    row.addEventListener('click', load);
-    row.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); load(); } });
-    el.drawerList.append(row);
-  });
+  if (kind === 'ai') { renderAiModels(); return; }
 }
 
-$('open-history').addEventListener('click', () => openDrawer('history'));
-$('open-saved').addEventListener('click', () => openDrawer('saved'));
 $('open-voices').addEventListener('click', () => openDrawer('voices'));
 $('open-source').addEventListener('click', () => openDrawer('source'));
+$('open-ai-models').addEventListener('click', () => openDrawer('ai'));
 el.drawerClose.addEventListener('click', closeDrawer);
 el.scrim.addEventListener('click', closeDrawer);
 
@@ -974,8 +832,336 @@ document.addEventListener('keydown', (e) => {
     else if (!el.infoPop.hidden) closeInfo();
     else if (state.drawer) closeDrawer();
     else if (state.picker) closePicker();
+    else if (ai.open) closeAi();
   }
   if (e.ctrlKey && e.shiftKey && (e.key === 'S' || e.key === 's')) { e.preventDefault(); swap(); }
+});
+
+/* ---------------- AI model (for "Ask AI") ---------------- */
+function renderAiModels() {
+  el.drawerTools.replaceChildren();
+  const settings = getAiSettings();
+  const intro = document.createElement('p');
+  intro.className = 'voices-intro';
+  intro.textContent = 'Choose the AI you chat with when you tap “Ask AI”. Tapping a model uses it for this visit; “Make default” uses it every time you open the page. Your API keys are kept in this browser only and are sent only to the service they belong to. Online AI services see what you ask them; Ollama runs on your own computer.';
+
+  const sec = document.createElement('section');
+  sec.className = 'voice-group';
+  for (const m of AI_MODELS) {
+    const inUse = settings.id === m.id;
+    const card = document.createElement('div');
+    card.className = 'source-card' + (inUse ? ' is-selected' : '');
+    const pick = document.createElement('button');
+    pick.type = 'button';
+    pick.className = 'voice-pick';
+    pick.setAttribute('role', 'radio');
+    pick.setAttribute('aria-checked', String(inUse));
+    pick.innerHTML = `<span class="voice-tick">${icon('check', 20)}</span><span class="src-logo-wrap">${m.logo}</span><span class="voice-text"><span class="voice-name"></span><span class="source-badges"><span class="source-badge"></span></span><span class="voice-note"></span></span>`;
+    pick.querySelector('.voice-name').textContent = m.name;
+    pick.querySelector('.source-badge').textContent = m.privacy;
+    const tone = privacyTone(m.privacy);
+    if (tone) pick.querySelector('.source-badge').classList.add('tone-' + tone);
+    if (isDefaultAi(m.id)) {
+      const d = document.createElement('span');
+      d.className = 'source-badge is-default';
+      d.textContent = 'Default';
+      pick.querySelector('.source-badges').prepend(d);
+    }
+    pick.querySelector('.voice-note').textContent = m.note;
+    pick.addEventListener('click', () => {
+      useAiModel(m.id);
+      renderAiModels();
+      renderAiChip();
+      toast(`Ask AI now uses ${m.name} for this visit`);
+    });
+    card.append(pick);
+
+    if (inUse) {
+      const form = document.createElement('div');
+      form.className = 'source-fields';
+      for (const f of m.fields) {
+        const label = document.createElement('label');
+        label.className = 'source-field';
+        const span = document.createElement('span');
+        span.textContent = f.label;
+        let input;
+        if (f.options) {
+          input = document.createElement('select');
+          for (const [value, text] of f.options) {
+            const opt = document.createElement('option');
+            opt.value = value;
+            opt.textContent = text;
+            input.append(opt);
+          }
+        } else {
+          input = document.createElement('input');
+          input.type = f.secret ? 'password' : 'text';
+          input.placeholder = f.placeholder || '';
+          input.spellcheck = false;
+          input.autocomplete = 'off';
+          if (f.listModels) {
+            const list = document.createElement('datalist');
+            list.id = `ai-models-${m.id}`;
+            input.setAttribute('list', list.id);
+            label.append(list);
+          }
+        }
+        input.value = settings.fields[m.id + '.' + f.key] ?? '';
+        input.addEventListener('change', () => {
+          setAiField(m.id, f.key, input.value.trim());
+          renderAiChip();
+        });
+        label.prepend(span);
+        label.append(input);
+        form.append(label);
+      }
+      const actions = document.createElement('div');
+      actions.className = 'source-actions';
+      const test = document.createElement('button');
+      test.type = 'button';
+      test.className = 'text-btn';
+      test.textContent = m.fields.some((f) => f.listModels) ? 'Test & load models' : 'Test connection';
+      test.addEventListener('click', async () => {
+        test.disabled = true;
+        try {
+          const names = await testAi(m.id);
+          const list = form.querySelector('datalist');
+          if (list) {
+            list.replaceChildren(...names.map((n) => Object.assign(document.createElement('option'), { value: n })));
+          }
+          toast(names.length ? `Works: ${names.length} models available${list ? ' (tap the Model field to pick one)' : ''}` : 'Connected, but no models were listed');
+        } catch (err) {
+          toast(err instanceof AiError ? err.message : 'Couldn’t connect');
+        } finally {
+          test.disabled = false;
+        }
+      });
+      actions.append(test);
+      if (!isDefaultAi(m.id)) {
+        const def = document.createElement('button');
+        def.type = 'button';
+        def.className = 'text-btn';
+        def.textContent = 'Make default';
+        def.addEventListener('click', () => {
+          setDefaultAi(m.id);
+          renderAiModels();
+          renderAiChip();
+          toast(`${m.name} is now your default AI model`);
+        });
+        actions.append(def);
+      }
+      form.append(actions);
+      card.append(form);
+    }
+    sec.append(card);
+  }
+  el.drawerList.replaceChildren(intro, sec);
+}
+
+/* ---------------- Ask AI (chat panel) ---------------- */
+const ai = { open: false, messages: [], context: null, controller: null };
+let aiHideTimer;
+const aiEl = {
+  panel: $('ai-panel'), chip: $('ai-model-chip'), list: $('ai-messages'),
+  sugg: $('ai-suggestions'), form: $('ai-form'), input: $('ai-input'), send: $('ai-send'), body: $('ai-body'),
+  button: $('ask-ai'),
+};
+aiEl.button.innerHTML = `${icon('sparkle', 18)}<span>Ask AI</span>`;
+$('ai-new').innerHTML = icon('refresh');
+$('ai-close').innerHTML = icon('close');
+aiEl.send.innerHTML = icon('send');
+
+const SUGGESTIONS = [
+  'Explain this translation',
+  'Is this translation natural?',
+  'Give me other ways to say it',
+  'Explain the words and grammar',
+];
+
+function aiContextNow() {
+  const m = state.resultFor;
+  if (!m) return null;
+  const sl = m.sl === 'auto' ? (state.detected || 'auto') : m.sl;
+  return {
+    sourceText: m.text,
+    sourceLang: sl === 'auto' ? 'language not detected' : nameOf(sl),
+    targetLang: nameOf(m.tl),
+    translation: state.result,
+    provider: providerName(getProviderSettings().id),
+  };
+}
+const sameContext = (a, b) => !!a && !!b && a.sourceText === b.sourceText && a.translation === b.translation && a.targetLang === b.targetLang;
+
+function renderAiChip() {
+  const { name, model } = currentAiLabel();
+  aiEl.chip.innerHTML = `${icon('chip', 16)}<span></span>`;
+  aiEl.chip.querySelector('span').textContent = model && model !== name ? `${name} · ${model}` : name;
+}
+
+// Minimal, safe formatting for answers: **bold**, `code` and line breaks.
+function formatAnswer(text) {
+  const esc = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return esc
+    .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/`([^`\n]+)`/g, '<code>$1</code>')
+    .replace(/^#{1,6}\s+(.+)$/gm, '<strong>$1</strong>')
+    .replace(/\n/g, '<br>');
+}
+
+function aiBubble(role, text) {
+  const b = document.createElement('div');
+  b.className = 'ai-msg ' + role;
+  if (role === 'assistant') b.innerHTML = formatAnswer(text);
+  else b.textContent = text;
+  return b;
+}
+
+
+function renderAiChat() {
+  aiEl.list.replaceChildren(...ai.messages.map((m) => aiBubble(m.role, m.content)));
+  aiEl.sugg.replaceChildren();
+  if (!aiReady()) {
+    const note = document.createElement('div');
+    note.className = 'ai-note';
+    const p = document.createElement('p');
+    p.textContent = `To chat, add your ${currentAiLabel().name} API key first, or pick Ollama on your own computer.`;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'text-btn';
+    btn.textContent = 'Choose AI model';
+    btn.addEventListener('click', () => openDrawer('ai'));
+    note.append(p, btn);
+    aiEl.list.append(note);
+    return;
+  }
+  if (!ai.messages.length) {
+    SUGGESTIONS.forEach((s, i) => {
+      const chip = document.createElement('button');
+      chip.style.setProperty('--i', i);
+      chip.type = 'button';
+      chip.className = 'ai-suggestion';
+      chip.textContent = s;
+      chip.addEventListener('click', () => sendToAi(s));
+      aiEl.sugg.append(chip);
+    });
+  }
+}
+
+function setAiBusy(busy) {
+  aiEl.send.innerHTML = icon(busy ? 'stop' : 'send');
+  aiEl.send.setAttribute('aria-label', busy ? 'Stop' : 'Send');
+  aiEl.send.classList.toggle('is-busy', busy);
+}
+
+function openAi() {
+  const ctx = aiContextNow();
+  if (!sameContext(ctx, ai.context)) { stopAi(); ai.messages = []; ai.context = ctx; }
+  ai.open = true;
+  clearTimeout(aiHideTimer);
+  aiEl.panel.hidden = false;
+  void aiEl.panel.offsetHeight; // start from the closed state, so the box glides open
+  aiEl.panel.classList.add('is-open');
+  aiEl.button.setAttribute('aria-expanded', 'true');
+  document.body.classList.add('ai-open');
+  renderAiChip();
+  renderAiChat();
+  aiEl.input.focus();
+}
+
+function closeAi() {
+  ai.open = false;
+  aiEl.panel.classList.remove('is-open');
+  // Hide it once it has glided shut (the timer also covers reduced motion and background tabs).
+  clearTimeout(aiHideTimer);
+  aiHideTimer = setTimeout(() => { if (!ai.open) aiEl.panel.hidden = true; }, 360);
+  aiEl.button.setAttribute('aria-expanded', 'false');
+  document.body.classList.remove('ai-open');
+}
+
+function stopAi() {
+  if (ai.controller) ai.controller.abort();
+  ai.controller = null;
+  setAiBusy(false);
+}
+
+async function sendToAi(text) {
+  text = text.trim();
+  if (!text || ai.controller || !ai.context) return;
+  if (!aiReady()) { renderAiChat(); return; }
+  ai.messages.push({ role: 'user', content: text });
+  aiEl.input.value = '';
+  autosizeAi();
+  renderAiChat();
+  aiEl.list.querySelector('.ai-msg.user:last-of-type')?.classList.add('is-new');
+  const bubble = aiBubble('assistant', '');
+  bubble.classList.add('is-typing', 'is-new');
+  aiEl.list.append(bubble);
+  aiEl.body.scrollTop = aiEl.body.scrollHeight;
+
+  const controller = new AbortController();
+  ai.controller = controller;
+  setAiBusy(true);
+  let answer = '';
+  try {
+    const full = await chat({
+      system: systemPrompt(ai.context),
+      messages: ai.messages.map((m) => ({ role: m.role, content: m.content })),
+      signal: controller.signal,
+      onText: (piece) => {
+        answer += piece;
+        bubble.classList.remove('is-typing');
+        bubble.innerHTML = formatAnswer(answer);
+        const nearBottom = aiEl.body.scrollHeight - aiEl.body.scrollTop - aiEl.body.clientHeight < 80;
+        if (nearBottom) aiEl.body.scrollTop = aiEl.body.scrollHeight;
+      },
+    });
+    answer = full || answer;
+    if (!answer.trim()) throw new AiError('The AI didn’t answer. Try again.');
+    ai.messages.push({ role: 'assistant', content: answer });
+  } catch (err) {
+    if (controller.signal.aborted) {
+      // Stopped: keep what arrived so far as the answer.
+      if (answer.trim()) ai.messages.push({ role: 'assistant', content: answer });
+      else ai.messages.pop();
+    } else {
+      ai.messages.pop(); // the question goes back into the box, to try again
+      aiEl.input.value = text;
+      autosizeAi();
+      bubble.remove();
+      const e = document.createElement('div');
+      e.className = 'ai-msg error';
+      e.textContent = err instanceof AiError ? err.message : 'Something went wrong. Try again.';
+      aiEl.list.append(e);
+    }
+  } finally {
+    if (ai.controller === controller) ai.controller = null;
+    setAiBusy(false);
+    if (ai.open) {
+      const errors = [...aiEl.list.querySelectorAll('.ai-msg.error')];
+      renderAiChat();
+      aiEl.list.append(...errors);
+      aiEl.body.scrollTop = aiEl.body.scrollHeight;
+    }
+  }
+}
+
+function autosizeAi() {
+  aiEl.input.style.height = 'auto';
+  aiEl.input.style.height = Math.min(aiEl.input.scrollHeight, 160) + 'px';
+}
+
+aiEl.button.addEventListener('click', () => (ai.open ? closeAi() : openAi()));
+$('ai-close').addEventListener('click', closeAi);
+$('ai-new').addEventListener('click', () => { stopAi(); ai.messages = []; ai.context = aiContextNow(); renderAiChat(); aiEl.input.focus(); });
+aiEl.chip.addEventListener('click', () => openDrawer('ai'));
+aiEl.form.addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (ai.controller) stopAi();
+  else sendToAi(aiEl.input.value);
+});
+aiEl.input.addEventListener('input', autosizeAi);
+aiEl.input.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); aiEl.form.requestSubmit(); }
 });
 
 /* ---------------- Address bar ---------------- */

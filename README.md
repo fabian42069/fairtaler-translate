@@ -12,16 +12,23 @@ A private translator with extra help for Japanese — in your browser and on And
 Nothing to install, works in any modern browser. The first start takes a little longer, because the offline translator and the voices are downloaded once.
 
 ### 📱 On Android
-1. On your phone, download **[Fairtaler-Translate-1.0.1.apk](https://github.com/fabian42069/fairtaler-translate/releases/download/v1.0.1/Fairtaler-Translate-1.0.1.apk)**.
+1. On your phone, download the APK of the **[latest release](../../releases/latest)** (or install it from [Fabians App Store](https://fabian42069.codeberg.page/fabians-app-store/)).
 2. Open the downloaded file and tap **Install**. If your phone asks, allow installing apps from this source.
 
-Already have version 1.0.0? Uninstall it first; otherwise Android won't install the new version.
+## Screenshots
+<p>
+  <img src="docs/screenshots/desktop.jpg" alt="Fairtaler in the browser, with Ask AI open under the translation" width="560">
+</p>
+<p>
+  <img src="docs/screenshots/phone-ask-ai.jpg" alt="Fairtaler on a phone, with Ask AI open" width="220">
+  <img src="docs/screenshots/phone-ai-model.jpg" alt="Choosing the AI model" width="220">
+</p>
 
 ## What it does
 - **Translate offline** (Mozilla's translator, your text never leaves your device), or choose an online source: Google, Google via a privacy proxy, DuckDuckGo, MyMemory, Apertium, LibreTranslate or Ollama.
 - **Japanese help:** readings and romaji, type in romaji to write Japanese, draw kanji/kana by hand.
+- **Ask AI:** chat about your translation when the machine translator misses context: is it natural, what else could I say, what does this word mean? Choose Mistral AI (default), Claude, ChatGPT or Ollama on your own computer; you use your own API key, kept only on your device.
 - **Listen** with natural offline voices.
-- **History and saved translations**, kept only on your own device.
 
 <details>
 <summary>For developers: build it yourself</summary>

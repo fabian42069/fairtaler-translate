@@ -472,3 +472,186 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
   .brand-name { font-size: 18px; }
   .shortcuts { gap: 24px; }
 }
+
+/* ---------- Settings buttons, top right ---------- */
+.top-actions { display: flex; align-items: center; gap: 4px; }
+.top-btn {
+  display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px 0 10px;
+  border-radius: 20px; color: var(--subtext1); font: 500 14px/20px var(--font);
+}
+.top-btn .ic { fill: var(--overlay2); }
+.top-btn:hover { background: var(--hover); color: var(--text); }
+.top-btn:hover .ic { fill: var(--accent); }
+
+/* ---------- The whole page fits the screen ----------
+   Top bar, translator and (when open) the Ask AI box share the screen height;
+   long text scrolls inside its own box, the page itself never scrolls. */
+html, body { height: 100%; }
+body { min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+@supports (height: 100dvh) { body { height: 100dvh; } }
+.topbar { flex: none; }
+.page {
+  flex: 1 1 auto; min-height: 0; width: 100%;
+  display: flex; flex-direction: column; gap: 12px;
+  padding: 16px 24px;
+}
+.card { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.langbar { flex: none; }
+.panes { flex: 1 1 0; min-height: 0; }
+.pane { min-height: 0; }
+.ta-wrap, .output-wrap { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.source { flex: 1 1 0; min-height: 0; max-height: none; height: auto; }
+.output-scroll { flex: 1 1 0; min-height: 0; max-height: none; }
+.pane-foot { flex: none; }
+
+/* ---------- Ask AI: a box under the translator ---------- */
+.ask-ai-btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px 0 10px; margin-right: 4px;
+  border-radius: 18px; background: var(--accent-soft); color: var(--accent); font: 500 14px/20px var(--font);
+}
+.ask-ai-btn:hover { background: rgba(198, 160, 246, 0.24); }
+.ask-ai-btn[aria-expanded="true"] { background: var(--accent); color: var(--crust); }
+.ask-ai-btn .ic { fill: currentColor; }
+.foot-right { display: flex; align-items: center; }
+
+.ai-box {
+  flex: 0 0 42%; min-height: 0;
+  display: flex; flex-direction: column;
+  background: var(--mantle); border: 1px solid var(--line); border-radius: var(--radius-card);
+}
+.ai-box[hidden] { display: none; }
+.ai-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 48px; padding: 0 4px 0 16px; border-bottom: 1px solid var(--line); }
+.ai-head h2 { margin: 0; font: 500 16px/24px var(--font); color: var(--text); white-space: nowrap; flex: none; }
+.ai-title-wrap { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ai-head-actions { display: flex; flex: none; }
+.ai-model-chip {
+  display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 260px;
+  padding: 3px 10px 3px 6px; border-radius: 12px; background: var(--surface0); color: var(--subtext1);
+  font-size: 12px; line-height: 18px;
+}
+.ai-model-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-model-chip .ic { fill: var(--accent); flex: none; }
+.ai-model-chip:hover { background: var(--surface1); }
+.ai-body { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; }
+.ai-messages { display: flex; flex-direction: column; gap: 10px; }
+.ai-msg { max-width: 85%; padding: 9px 14px; border-radius: 16px; font-size: 15px; line-height: 22px; overflow-wrap: anywhere; }
+.ai-msg.user { align-self: flex-end; background: var(--accent); color: var(--crust); border-bottom-right-radius: 4px; white-space: pre-wrap; }
+.ai-msg.assistant { align-self: flex-start; background: var(--surface0); color: var(--text); border-bottom-left-radius: 4px; }
+.ai-msg.assistant code { background: var(--crust); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+.ai-msg.assistant.is-typing::after { content: '…'; color: var(--subtext0); animation: pulse 1s ease-in-out infinite; }
+.ai-msg.error { align-self: stretch; max-width: none; background: rgba(237, 135, 150, 0.12); color: var(--red); font-size: 14px; line-height: 20px; }
+.ai-note { padding: 10px 14px; border-radius: 12px; background: var(--surface0); color: var(--subtext1); font-size: 14px; line-height: 20px; }
+.ai-note p { margin: 0 0 4px; }
+.ai-note .text-btn { padding-left: 0; }
+.ai-suggestions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ai-suggestion { padding: 6px 12px; border-radius: 16px; border: 1px solid var(--surface1); color: var(--subtext1); font-size: 13px; line-height: 18px; text-align: left; }
+.ai-suggestion:hover { border-color: var(--accent); color: var(--accent); }
+.ai-form { flex: none; display: flex; align-items: flex-end; gap: 6px; padding: 8px 8px 10px 12px; border-top: 1px solid var(--line); }
+.ai-form textarea {
+  flex: 1; resize: none; max-height: 120px; min-height: 40px; padding: 9px 12px; border-radius: 20px;
+  border: 1px solid var(--surface1); background: var(--base); color: var(--text); font: 15px/22px var(--font-text);
+}
+.ai-form textarea:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
+.ai-send { flex: none; color: var(--accent); }
+.ai-send.is-busy { color: var(--red); }
+
+@media (max-width: 720px) {
+  .topbar { padding: 8px 8px 8px 16px; }
+  .top-label { display: none; }
+  .top-btn { width: 44px; height: 44px; padding: 0; justify-content: center; border-radius: 50%; }
+  .top-actions { gap: 0; }
+  .page { padding: 0; gap: 0; }
+  .card { border-left: 0; border-right: 0; border-radius: 0; }
+  .panes { display: flex; flex-direction: column; }
+  .pane { flex: 1 1 0; }
+  .source, .output-scroll { min-height: 0; max-height: none; }
+  .ai-box { flex-basis: 46%; border-radius: 0; border-left: 0; border-right: 0; border-bottom: 0; }
+  .ask-ai-btn { padding: 0 12px 0 8px; }
+}
+@media (max-width: 380px) {
+  .brand-name { font-size: 17px; }
+}
+
+/* ---------- Motion ----------
+   Smooth, slightly springy movement (in the spirit of Hyprland's animations):
+   things glide and settle instead of jumping. Turned down for people who ask
+   their system for less motion. */
+:root {
+  --ease-spring: cubic-bezier(0.05, 0.9, 0.1, 1.05); /* quick start, soft settle with a tiny overshoot */
+  --ease-smooth: cubic-bezier(0.16, 1, 0.3, 1);      /* quick start, soft settle, no overshoot */
+}
+@keyframes pop-in { from { opacity: 0; transform: translateY(8px) scale(.94); } }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes rise-in { from { opacity: 0; transform: translateY(14px); } }
+
+/* Ask AI box: glides open under the translator, which shrinks along with it */
+.ai-box {
+  flex-basis: 0%; opacity: 0; overflow: hidden;
+  transform: translateY(18px) scale(.97); transform-origin: 50% 100%;
+  transition: flex-basis .32s var(--ease-smooth), opacity .22s ease, transform .32s var(--ease-smooth);
+}
+.ai-box.is-open {
+  flex-basis: 42%; opacity: 1; transform: none;
+  transition: flex-basis .55s var(--ease-spring), opacity .3s var(--ease-smooth), transform .55s var(--ease-spring);
+}
+@media (max-width: 720px) { .ai-box { flex-basis: 0%; } .ai-box.is-open { flex-basis: 46%; } }
+
+/* Chat */
+.ai-msg.is-new { animation: pop-in .42s var(--ease-spring) both; }
+.ai-msg.user.is-new { transform-origin: 100% 100%; }
+.ai-msg.assistant.is-new { transform-origin: 0 100%; }
+.ai-suggestion { animation: pop-in .45s var(--ease-spring) both; animation-delay: calc(var(--i, 0) * 45ms + 120ms); }
+.ai-note { animation: rise-in .45s var(--ease-smooth) both; animation-delay: .12s; }
+.ai-msg.error { animation: rise-in .4s var(--ease-smooth) both; }
+
+/* Side sheet (Voices, Provider, AI model) */
+.drawer { transition: transform .32s var(--ease-smooth), visibility 0s linear .32s; box-shadow: -12px 0 32px rgba(0, 0, 0, 0); }
+.drawer.is-open { transition: transform .5s var(--ease-smooth), box-shadow .5s ease; box-shadow: -12px 0 32px rgba(0, 0, 0, .35); }
+.scrim:not([hidden]) { animation: fade-in .35s var(--ease-smooth); }
+.drawer.is-open .drawer-list > * { animation: rise-in .5s var(--ease-smooth) both; }
+.drawer.is-open .drawer-list > *:nth-child(2) { animation-delay: .04s; }
+.drawer.is-open .drawer-list > *:nth-child(3) { animation-delay: .08s; }
+.drawer.is-open .drawer-list > *:nth-child(n+4) { animation-delay: .12s; }
+
+/* Pop-ups and the language list */
+.info-pop:not([hidden]) { animation: pop-in .4s var(--ease-spring); transform-origin: 100% 100%; }
+.draw-pop:not([hidden]) { animation: pop-in .4s var(--ease-spring); }
+.picker:not([hidden]) { animation: rise-in .4s var(--ease-smooth); }
+.panes:not([hidden]) { animation: fade-in .3s var(--ease-smooth); }
+.ime-bar:not([hidden]) { animation: rise-in .3s var(--ease-smooth); }
+.output:not(.is-empty):not(.is-pending) { animation: fade-in .35s var(--ease-smooth); }
+
+/* Toast */
+.toast { transform: translate(-50%, 16px) scale(.96); transition: opacity .25s ease, transform .45s var(--ease-spring); }
+.toast.is-shown { transform: translate(-50%, 0) scale(1); }
+
+/* Buttons: soft hover, a small springy press */
+.icon-btn, .top-btn, .ask-ai-btn, .ai-suggestion, .ai-model-chip, .text-btn, .lang-tab, .shortcut-circle {
+  transition: background-color .2s ease, color .2s ease, border-color .2s ease, transform .35s var(--ease-spring);
+}
+.icon-btn:active, .top-btn:active, .ask-ai-btn:active, .ai-suggestion:active, .ai-model-chip:active, .text-btn:active { transform: scale(.92); }
+.top-btn .ic, .ask-ai-btn .ic { transition: fill .2s ease, transform .45s var(--ease-spring); }
+.top-btn:hover .ic { transform: scale(1.12); }
+.ask-ai-btn[aria-expanded="true"] .ic { transform: rotate(72deg) scale(1.05); }
+.swap .ic { transition: transform .5s var(--ease-spring); }
+.swap:active .ic { transform: rotate(180deg); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0s !important; transition-duration: 1ms !important; }
+}
+
+/* ---------- Translator size ----------
+   Starts compact and grows with the text, until the screen is full; then the
+   text scrolls inside its box. With Ask AI open, the AI box takes the rest. */
+:root { --box-min: 150px; }
+.card { flex: 0 1 auto; }
+.panes { flex: 0 1 auto; }
+.ta-wrap, .output-wrap { flex: 1 1 auto; }
+.source { flex: 0 1 auto; min-height: var(--box-min); overflow-y: auto; }
+.output-scroll { flex: 1 1 auto; min-height: var(--box-min); }
+.ai-box.is-open { flex-grow: 1; }
+.ai-box { transition-property: flex-basis, flex-grow, opacity, transform; }
+@media (max-width: 720px) {
+  :root { --box-min: 84px; }
+  .pane { flex: 0 1 auto; }
+}

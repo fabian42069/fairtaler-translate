@@ -1,7 +1,7 @@
 {
   "name": "fairtaler-translate",
   "private": true,
-  "version": "1.0.4",
+  "version": "1.0.5",
   "type": "module",
   "scripts": {
     "build": "node scripts/prepare.mjs && vite build",
@@ -10,6 +10,7 @@
     "apk": "npm run build && cd mobile && npm install --no-audit --no-fund && npx cap sync android && node ../scripts/slim-android.mjs && cd android && JAVA_HOME=\"$PWD/../../.tools/jdk\" ANDROID_HOME=\"$PWD/../../.tools/android-sdk\" ./gradlew assembleDebug"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
     "@fontsource/roboto": "^5.1.0",
     "wanakana": "^5.3.1"
   },
