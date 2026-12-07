@@ -243,7 +243,7 @@ async function ollama(base, model, system, messages, onText, signal) {
     });
   } catch (err) {
     if (err.name === 'AbortError') throw err;
-    throw new AiError('Couldn’t reach Ollama. Is the Ollama app running on this computer, and is the address right?');
+    throw new AiError('Couldn’t reach Ollama. Check the address, that Ollama is running, and that it allows this app (OLLAMA_ORIGINS).');
   }
   if (!res.ok) throw await failed(res, 'Ollama');
   return readNdjson(res, onText, signal);
@@ -279,7 +279,7 @@ export async function listModels(id) {
     }
   } catch (err) {
     if (err instanceof AiError) throw err;
-    throw new AiError(id === 'ollama' ? 'Couldn’t reach Ollama. Is it running?' : 'Couldn’t reach the service.');
+    throw new AiError(id === 'ollama' ? 'Couldn’t reach Ollama. Check the address, that Ollama is running, and that it allows this app (OLLAMA_ORIGINS).' : 'Couldn’t reach the service.');
   }
   if (!res.ok) throw await failed(res, byId(id).name);
   const body = await res.json();
