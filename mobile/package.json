@@ -1,6 +1,6 @@
 {
   "name": "fairtaler-translate-android",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "private": true,
   "dependencies": {
     "@capacitor/android": "^8.6.2",

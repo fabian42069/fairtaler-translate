@@ -75,8 +75,6 @@ let toastTimer;
 function showOllamaHelp(info, retry) {
   document.querySelector('.help-dialog')?.remove();
   const setting = `OLLAMA_ORIGINS=${info.origin}`;
-  let host = info.url;
-  try { host = new URL(info.url).host; } catch { /* keep as typed */ }
   const el = (tag, cls, text) => {
     const n = document.createElement(tag);
     if (cls) n.className = cls;
@@ -116,15 +114,21 @@ function showOllamaHelp(info, retry) {
   close.innerHTML = icon('close');
   head.append(title, close);
 
-  const intro = el('p', 'help-intro');
-  intro.append('Your Ollama server at ', el('strong', '', host), ' is running, but it only answers apps it trusts. Tell it to trust this website:');
+  const intro = el('p', 'help-intro', 'Your Ollama server is running, but it doesn’t allow this website yet. Two steps fix it:');
+  const os = (name) => el('p', 'help-os', name);
+  const label = (...parts) => { const p = el('p', 'help-label'); p.append(...parts); return p; };
 
-  const s1 = step(1, el('span', '', 'Add this setting on the computer where Ollama runs:'), codeBox(setting, true),
-    el('p', 'help-label', 'Linux service: run "sudo systemctl edit ollama" and add'), codeBox(`[Service]\nEnvironment="${setting}"`),
-    el('p', 'help-label', 'Docker: add it to the container’s environment'), codeBox(`-e ${setting}`),
-    el('p', 'help-label', 'Windows or Mac: add it as an environment variable.'));
-  const s2 = step(2, el('span', '', 'Restart Ollama.'));
-  const note = el('p', 'help-note', 'Other websites that use your Ollama? Add them after a comma. The Android app and apps on your own computer don’t need this.');
+  const s1 = step(1, el('span', 'help-step-title', 'Allow this website'),
+    os('On Linux'),
+    label('Open Ollama’s settings with this command:'), codeBox('sudo systemctl edit ollama', true),
+    label('Then paste this line under ', el('code', '', '[Service]'), ' and save:'), codeBox(`Environment="${setting}"`, true),
+    os('On Docker'),
+    label('Add this to the container’s environment:'), codeBox(`-e ${setting}`, true));
+  const s2 = step(2, el('span', 'help-step-title', 'Restart Ollama'),
+    os('On Linux'), codeBox('sudo systemctl restart ollama', true),
+    os('On Docker'),
+    label('Recreate the container so it picks up the new setting:'), codeBox('docker compose up -d', true));
+  const note = el('p', 'help-note', 'Other websites that use your Ollama? Add them after a comma. The Android app doesn’t need this.');
 
   const actions = el('div', 'help-actions');
   const closeBtn = el('button', 'text-btn', 'Close');
