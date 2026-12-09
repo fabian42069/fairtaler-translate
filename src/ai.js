@@ -49,7 +49,7 @@ export const AI_MODELS = [
   },
   {
     id: 'ollama', name: 'Ollama (self-hosted)', logo: logo(siOllama, 'O'), privacy: 'Fully private',
-    note: 'An AI model on this computer with the free Ollama app. Nothing leaves your computer.',
+    note: 'An AI model on your own computer or server with the free Ollama app. Nothing leaves your own devices.',
     fields: [
       { key: 'url', label: 'Ollama address', default: 'http://localhost:11434', placeholder: 'http://localhost:11434' },
       { key: 'model', label: 'Model', default: 'qwen2.5:7b', placeholder: 'qwen2.5:7b', listModels: true },
@@ -232,6 +232,26 @@ async function claude(key, model, system, messages, onText, signal) {
   }
 }
 
+/**
+ * Why Ollama couldn't be reached. A browser can't tell "server off" from
+ * "server refuses this website", so ask once more without reading the answer
+ * (no-cors): if that gets through, the server is up and only blocks this site.
+ */
+async function ollamaUnreachable(base) {
+  const url = trimSlash(base);
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 6000);
+    await fetch(url + '/api/tags', { mode: 'no-cors', signal: ctrl.signal });
+    clearTimeout(timer);
+    const err = new AiError('Your Ollama server is running, but it doesn’t allow this website yet.');
+    err.ollamaBlocked = { url, origin: location.origin };
+    return err;
+  } catch {
+    return new AiError('Couldn’t reach Ollama. Check the address and that Ollama is running.');
+  }
+}
+
 async function ollama(base, model, system, messages, onText, signal) {
   let res;
   try {
@@ -243,7 +263,7 @@ async function ollama(base, model, system, messages, onText, signal) {
     });
   } catch (err) {
     if (err.name === 'AbortError') throw err;
-    throw new AiError('Couldn’t reach Ollama. Check the address, that Ollama is running, and that it allows this app (OLLAMA_ORIGINS).');
+    throw await ollamaUnreachable(base);
   }
   if (!res.ok) throw await failed(res, 'Ollama');
   return readNdjson(res, onText, signal);
@@ -279,7 +299,8 @@ export async function listModels(id) {
     }
   } catch (err) {
     if (err instanceof AiError) throw err;
-    throw new AiError(id === 'ollama' ? 'Couldn’t reach Ollama. Check the address, that Ollama is running, and that it allows this app (OLLAMA_ORIGINS).' : 'Couldn’t reach the service.');
+    if (id === 'ollama') throw await ollamaUnreachable(fields['ollama.url']);
+    throw new AiError('Couldn’t reach the service.');
   }
   if (!res.ok) throw await failed(res, byId(id).name);
   const body = await res.json();

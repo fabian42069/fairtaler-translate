@@ -68,6 +68,83 @@ document.querySelectorAll('[data-icon]').forEach((n) => { n.innerHTML = icon(n.d
 
 /* ---------------- Toast ---------------- */
 let toastTimer;
+/**
+ * Pop-up for when the Ollama server is up but refuses this website: shows the
+ * one setting to add on the server (OLLAMA_ORIGINS), so it's easy to fix later too.
+ */
+function showOllamaHelp(info, retry) {
+  document.querySelector('.help-dialog')?.remove();
+  const setting = `OLLAMA_ORIGINS=${info.origin}`;
+  let host = info.url;
+  try { host = new URL(info.url).host; } catch { /* keep as typed */ }
+  const el = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  };
+  const codeBox = (text, copy) => {
+    const box = el('div', 'help-code');
+    box.append(el('code', '', text));
+    if (copy) {
+      const b = el('button', 'help-copy');
+      b.type = 'button';
+      b.innerHTML = icon('copy') + '<span>Copy</span>';
+      b.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(text); b.querySelector('span').textContent = 'Copied'; } catch { toast('Couldn’t copy'); }
+      });
+      box.append(b);
+    }
+    return box;
+  };
+  const step = (n, ...content) => {
+    const row = el('div', 'help-step');
+    const body = el('div', 'help-step-body');
+    body.append(...content);
+    row.append(el('span', 'help-num', String(n)), body);
+    return row;
+  };
+
+  const dlg = el('dialog', 'help-dialog');
+  dlg.setAttribute('aria-labelledby', 'help-title');
+  const head = el('div', 'help-head');
+  const title = el('h2', '', 'Ollama blocked this website');
+  title.id = 'help-title';
+  const close = el('button', 'icon-btn');
+  close.type = 'button';
+  close.setAttribute('aria-label', 'Close');
+  close.innerHTML = icon('close');
+  head.append(title, close);
+
+  const intro = el('p', 'help-intro');
+  intro.append('Your Ollama server at ', el('strong', '', host), ' is running, but it only answers apps it trusts. Tell it to trust this website:');
+
+  const s1 = step(1, el('span', '', 'Add this setting on the computer where Ollama runs:'), codeBox(setting, true),
+    el('p', 'help-label', 'Linux service: run "sudo systemctl edit ollama" and add'), codeBox(`[Service]\nEnvironment="${setting}"`),
+    el('p', 'help-label', 'Docker: add it to the container’s environment'), codeBox(`-e ${setting}`),
+    el('p', 'help-label', 'Windows or Mac: add it as an environment variable.'));
+  const s2 = step(2, el('span', '', 'Restart Ollama.'));
+  const note = el('p', 'help-note', 'Other websites that use your Ollama? Add them after a comma. The Android app and apps on your own computer don’t need this.');
+
+  const actions = el('div', 'help-actions');
+  const closeBtn = el('button', 'text-btn', 'Close');
+  closeBtn.type = 'button';
+  const again = el('button', 'help-primary');
+  again.type = 'button';
+  again.innerHTML = icon('refresh') + '<span>Try again</span>';
+  actions.append(closeBtn, again);
+
+  dlg.append(head, intro, s1, s2, note, actions);
+  document.body.append(dlg);
+  const shut = () => { dlg.close(); dlg.remove(); };
+  close.addEventListener('click', shut);
+  closeBtn.addEventListener('click', shut);
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) shut(); });
+  dlg.addEventListener('cancel', () => setTimeout(() => dlg.remove(), 0));
+  again.addEventListener('click', () => { shut(); retry?.(); });
+  dlg.showModal();
+}
+
 function toast(msg) {
   el.toast.textContent = msg;
   el.toast.classList.add('is-shown');
@@ -931,7 +1008,8 @@ function renderAiModels() {
           }
           toast(names.length ? `Works: ${names.length} models available${list ? ' (tap the Model field to pick one)' : ''}` : 'Connected, but no models were listed');
         } catch (err) {
-          toast(err instanceof AiError ? err.message : 'Couldn’t connect');
+          if (err.ollamaBlocked) showOllamaHelp(err.ollamaBlocked, () => test.click());
+          else toast(err instanceof AiError ? err.message : 'Couldn’t connect');
         } finally {
           test.disabled = false;
         }
@@ -1132,6 +1210,7 @@ async function sendToAi(text) {
       e.className = 'ai-msg error';
       e.textContent = err instanceof AiError ? err.message : 'Something went wrong. Try again.';
       aiEl.list.append(e);
+      if (err.ollamaBlocked) showOllamaHelp(err.ollamaBlocked, () => aiEl.form.requestSubmit());
     }
   } finally {
     if (ai.controller === controller) ai.controller = null;
