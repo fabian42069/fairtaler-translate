@@ -1,10 +1,12 @@
 // "Ask AI": chat with an AI model about a translation. The person picks the
 // model under "AI model"; settings and API keys stay in this browser only.
 //
-//  - Mistral AI (default): Mistral's chat API, with the person's own key.
+// Ordered from most to least private:
+//  - Ollama (default): a model on the person's own computer or server.
+//  - In your browser: a small model that runs in this browser (WebLLM, WebGPU).
+//  - Mistral AI: Mistral's chat API, with the person's own key.
 //  - Claude: Anthropic's API through the official SDK, with the person's own key.
 //  - ChatGPT: OpenAI's chat API, with the person's own key.
-//  - Ollama: a model on this computer (fully private).
 import Anthropic from '@anthropic-ai/sdk';
 import { siMistralai, siClaude, siOllama } from 'simple-icons';
 
@@ -14,8 +16,31 @@ const OPENAI_PATH = 'M14.949 6.547a3.94 3.94 0 0 0-.348-3.273 4.11 4.11 0 0 0-4.
 const pathIcon = (d) => `<svg class="src-logo" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="${d}"/></svg>`;
 const fallbackIcon = (letter) => `<svg class="src-logo" viewBox="0 0 24 24" aria-hidden="true"><rect x="1.5" y="1.5" width="21" height="21" rx="6" fill="none" stroke="currentColor" stroke-width="2"/><text x="12" y="16.6" text-anchor="middle" font-family="Roboto, Arial, sans-serif" font-weight="700" font-size="13" fill="currentColor">${letter}</text></svg>`;
 const logo = (si, letter) => (si ? pathIcon(si.path) : fallbackIcon(letter));
+// A chip, for the model that runs on this device (Material Icons "memory", Apache-2.0).
+const CHIP_PATH = 'M15 9H9v6h6V9zm-2 4h-2v-2h2v2zm8-2V9h-2V7c0-1.1-.9-2-2-2h-2V3h-2v2h-2V3H9v2H7c-1.1 0-2 .9-2 2v2H3v2h2v2H3v2h2v2c0 1.1.9 2 2 2h2v2h2v-2h2v2h2v-2h2c1.1 0 2-.9 2-2v-2h2v-2h-2v-2h2zm-4 6H7V7h10v10z';
 
 export const AI_MODELS = [
+  {
+    id: 'ollama', name: 'Ollama (self-hosted)', logo: logo(siOllama, 'O'), privacy: 'Your own server',
+    note: 'An AI model on your own computer or server with the free Ollama app. Nothing leaves your own devices.',
+    fields: [
+      { key: 'url', label: 'Ollama address', default: 'http://localhost:11434', placeholder: 'http://localhost:11434' },
+      { key: 'model', label: 'Model', default: 'qwen2.5:7b', placeholder: 'qwen2.5:7b', listModels: true },
+    ],
+  },
+  {
+    id: 'browser', name: 'In your browser', logo: pathIcon(CHIP_PATH), privacy: 'On your device',
+    note: 'A small AI model that runs inside this browser: nothing leaves your device. The first time, it downloads the model once (about 1 GB) and keeps it. Needs a browser with WebGPU, such as Chrome, Edge or Firefox on a computer; usually too heavy for phones.',
+    fields: [
+      {
+        key: 'model', label: 'Model', default: 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC',
+        options: [
+          ['Qwen2.5-1.5B-Instruct-q4f16_1-MLC', 'Qwen 2.5 1.5B (about 1 GB download)'],
+          ['Qwen2.5-3B-Instruct-q4f16_1-MLC', 'Qwen 2.5 3B (smarter, about 2 GB download)'],
+        ],
+      },
+    ],
+  },
   {
     id: 'mistral', name: 'Mistral AI', logo: logo(siMistralai, 'M'), privacy: 'EU company',
     note: 'Mistral’s own models, from a French company. Needs an API key from console.mistral.ai (there is a free plan). Mistral sees what you send to it.',
@@ -47,16 +72,8 @@ export const AI_MODELS = [
       { key: 'model', label: 'Model', default: 'gpt-5-mini', placeholder: 'gpt-5-mini', listModels: true },
     ],
   },
-  {
-    id: 'ollama', name: 'Ollama (self-hosted)', logo: logo(siOllama, 'O'), privacy: 'Fully private',
-    note: 'An AI model on your own computer or server with the free Ollama app. Nothing leaves your own devices.',
-    fields: [
-      { key: 'url', label: 'Ollama address', default: 'http://localhost:11434', placeholder: 'http://localhost:11434' },
-      { key: 'model', label: 'Model', default: 'qwen2.5:7b', placeholder: 'qwen2.5:7b', listModels: true },
-    ],
-  },
 ];
-const DEFAULT_MODEL = 'mistral'; // until the person picks their own default
+const DEFAULT_MODEL = 'ollama'; // the most private one, until the person picks their own default
 const byId = (id) => AI_MODELS.find((m) => m.id === id);
 
 /* ---------------- Settings (this browser only) ----------------
@@ -100,7 +117,7 @@ export const isDefaultAi = (id) => getAiSettings().defaultId === id;
 export function currentAiLabel() {
   const { id, fields } = getAiSettings();
   const m = byId(id);
-  const model = fields[id + '.model'];
+  const model = fields[id + '.model'] || '';
   const opt = m.fields.find((f) => f.key === 'model')?.options?.find((o) => o[0] === model);
   return { name: m.name, model: opt ? opt[1].replace(/ \(.*\)$/, '') : model };
 }
@@ -108,7 +125,7 @@ export function currentAiLabel() {
 /** Whether the chosen model can be used (has an API key, where one is needed). */
 export function aiReady() {
   const { id, fields } = getAiSettings();
-  return id === 'ollama' || !!fields[id + '.apiKey'];
+  return !byId(id).fields.some((f) => f.key === 'apiKey') || !!fields[id + '.apiKey'];
 }
 
 /* ---------------- Errors ---------------- */
@@ -188,7 +205,7 @@ async function openAiStyle(url, who, key, model, system, messages, onText, signa
   try {
     res = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
+      headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: 'Bearer ' + key } : {}) },
       body: JSON.stringify({ model, stream: true, messages: [{ role: 'system', content: system }, ...messages] }),
       signal,
     });
@@ -269,6 +286,63 @@ async function ollama(base, model, system, messages, onText, signal) {
   return readNdjson(res, onText, signal);
 }
 
+
+/* ---------------- The model in this browser (WebLLM) ---------------- */
+let engine = null; // { model, promise }
+let browserStatus = null; // shows download progress
+/** Where download and loading progress of the in-browser model is shown. */
+export function onBrowserModelStatus(fn) { browserStatus = fn; }
+
+async function browserEngine(model) {
+  if (engine && engine.model === model) return engine.promise;
+  const noGpu = new AiError('This browser can’t run an AI model itself (it has no WebGPU). Use Chrome, Edge or Firefox on a computer, or pick another AI model.');
+  if (!navigator.gpu) throw noGpu;
+  const adapter = await navigator.gpu.requestAdapter().catch(() => null);
+  if (!adapter) throw noGpu;
+  const promise = (async () => {
+    const webllm = await import('@mlc-ai/web-llm');
+    const base = webllm.prebuiltAppConfig.model_list.find((m) => m.model_id === model);
+    if (!base) throw new AiError('Unknown model. Pick another one under AI model.');
+    // The model's small runtime file comes with Fairtaler; the model itself from Hugging Face.
+    const lib = new URL('webllm/' + base.model_lib.split('/').pop(), location.href).href;
+    const worker = new Worker(new URL('./webllm-worker.js', import.meta.url), { type: 'module' });
+    return webllm.CreateWebWorkerMLCEngine(worker, model, {
+      appConfig: { model_list: [{ ...base, model_lib: lib }] },
+      initProgressCallback: (p) => browserStatus?.(p.progress >= 1 ? '' : `Getting the AI model ready… ${Math.round((p.progress || 0) * 100)}%`),
+    });
+  })();
+  engine = { model, promise };
+  promise.catch(() => { if (engine?.promise === promise) engine = null; });
+  return promise;
+}
+
+function browserError(err) {
+  if (err instanceof AiError) return err;
+  const msg = String(err?.message || err || '');
+  if (/memory|OOM|allocate/i.test(msg)) return new AiError('This device doesn’t have enough memory for this model. Try the smaller model or another AI model.');
+  if (/fetch|network|Failed to/i.test(msg)) return new AiError('Couldn’t download the AI model. Check your internet connection and try again.');
+  return new AiError('The AI model in your browser couldn’t start' + (msg ? ': ' + msg : '.'));
+}
+
+async function inBrowser(model, system, messages, onText, signal) {
+  let eng;
+  try { eng = await browserEngine(model); } catch (err) { throw browserError(err); }
+  browserStatus?.('');
+  let full = '';
+  try {
+    const chunks = await eng.chat.completions.create({ stream: true, messages: [{ role: 'system', content: system }, ...messages] });
+    for await (const c of chunks) {
+      if (signal?.aborted) { eng.interruptGenerate(); break; }
+      const piece = c.choices?.[0]?.delta?.content;
+      if (piece) { full += piece; onText(piece); }
+    }
+  } catch (err) {
+    if (signal?.aborted) return full;
+    throw browserError(err);
+  }
+  return full;
+}
+
 /**
  * Send the conversation to the chosen model. `messages` is
  * [{ role: 'user' | 'assistant', content: string }, ...]; text arrives
@@ -277,8 +351,9 @@ async function ollama(base, model, system, messages, onText, signal) {
 export async function chat({ system, messages, onText, signal }) {
   const { id, fields } = getAiSettings();
   const key = (fields[id + '.apiKey'] || '').trim();
-  const model = (fields[id + '.model'] || '').trim() || byId(id).fields.find((f) => f.key === 'model').default;
-  if (id !== 'ollama' && !key) throw new AiError(`Add your ${byId(id).name} API key under AI model first.`);
+  const model = (fields[id + '.model'] || '').trim() || byId(id).fields.find((f) => f.key === 'model')?.default;
+  if (byId(id).fields.some((f) => f.key === 'apiKey') && !key) throw new AiError(`Add your ${byId(id).name} API key under AI model first.`);
+  if (id === 'browser') return inBrowser(model, system, messages, onText, signal);
   if (id === 'mistral') return openAiStyle('https://api.mistral.ai/v1/chat/completions', 'Mistral AI', key, model, system, messages, onText, signal);
   if (id === 'chatgpt') return openAiStyle('https://api.openai.com/v1/chat/completions', 'OpenAI', key, model, system, messages, onText, signal);
   if (id === 'claude') return claude(key, model, system, messages, onText, signal);
@@ -312,6 +387,10 @@ export async function listModels(id) {
 
 /** Checks the connection and the key without using credit: lists the service's models. */
 export async function testAi(id) {
+  if (id === 'browser') {
+    try { await browserEngine(getAiSettings().fields['browser.model']); } catch (err) { throw browserError(err); }
+    return null;
+  }
   if (id !== 'claude') return listModels(id);
   const { fields } = getAiSettings();
   const key = (fields['claude.apiKey'] || '').trim();
@@ -332,8 +411,9 @@ export async function testAi(id) {
 export function systemPrompt({ sourceText, sourceLang, targetLang, translation, provider }) {
   return [
     'You help someone with a translation in Fairtaler Translate, a translator app.',
-    'A machine translator translated the text below. Machine translators often miss context, tone and double meanings, so the person may ask you to explain the translation, check it, give alternatives, or explain words and grammar.',
-    'Answer in the language the person writes to you in. Keep answers short and practical unless they ask for more. If the machine translation is wrong or unnatural, say so and give a better one.',
+    'A machine translator translated the text below. Machine translators often miss context, tone and double meanings, so the person may ask you to explain the translation, check it, or explain the grammar.',
+    'The person may also be practising: when they ask whether they wrote it correctly, check the ORIGINAL text they wrote (not the machine translation). Point out mistakes in grammar, spelling, word choice and naturalness, give the corrected version, and briefly explain why. If it is already correct and natural, say so.',
+    'Answer in the language the person writes to you in (the language of their question, even when the text being discussed is in another language). Keep answers short and practical unless they ask for more. If the machine translation is wrong or unnatural, say so and give a better one.',
     'When you write Japanese, add the reading in hiragana for words with kanji, and romaji when it helps a learner.',
     '',
     `Original text (${sourceLang}):`,

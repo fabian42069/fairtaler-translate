@@ -10,6 +10,50 @@ const dict = () => (dictPromise ??= import('./generated/ime-dict.json').then((m)
 
 // Particles stay in hiragana when a sentence is converted.
 const PARTICLES = new Set(['は', 'が', 'を', 'に', 'で', 'と', 'も', 'の', 'へ', 'や', 'か', 'ね', 'よ', 'な', 'から', 'まで', 'より', 'けど', 'って']);
+// Verb endings and the like, also kept in hiragana ("benkyou shimasu" -> 勉強します).
+const ENDINGS = new Set([
+  'ます', 'ました', 'ません', 'ませんでした', 'ましょう', 'たい', 'たいです', 'ない', 'なかった', 'た', 'て', 'ている', 'ています', 'ていました', 'てください',
+  'です', 'でした', 'だ', 'だった', 'でしょう', 'じゃない', 'ではない',
+  'する', 'します', 'しました', 'しません', 'しない', 'した', 'して', 'している', 'しています', 'したい', 'しよう',
+]);
+// The te/ta forms that start with で/だ (読んで, 読んだ).
+const DE_ENDINGS = ['で', 'だ', 'でいる', 'でいます', 'でいました', 'でください', 'だった'];
+// A verb's stem before an ending: the "i" sound of its last kana -> the dictionary "u" sound.
+const I_TO_U = { い: 'う', き: 'く', ぎ: 'ぐ', し: 'す', ち: 'つ', に: 'ぬ', び: 'ぶ', み: 'む', り: 'る' };
+const TE_STEM = { っ: ['う', 'つ', 'る'], ん: ['む', 'ぶ', 'ぬ'], い: ['く', 'ぐ'], し: ['す'] };
+const isTe = (e) => /^[てで]/.test(e) || e === 'た' || e === 'だ' || e === 'だった';
+const kanjiVerb = (d, kana, end) => d.words[kana]?.find((w) => w.endsWith(end) && w !== kana && w.length > 1);
+function verbStem(stem, ending, d) {
+  const last = stem.slice(-1);
+  const head = stem.slice(0, -1);
+  const ichidan = () => { const ru = kanjiVerb(d, stem + 'る', 'る'); return ru ? ru.slice(0, -1) : null; };
+  if (!head) return ichidan();
+  // Godan verbs before ます etc.: のみ -> 飲む -> 飲み
+  if (I_TO_U[last] && !isTe(ending)) {
+    const w = kanjiVerb(d, head + I_TO_U[last], I_TO_U[last]);
+    if (w) return w.slice(0, -1) + last;
+  }
+  // Godan te/ta forms: よん+で -> 読む -> 読ん, いっ+て -> 行く -> 行っ
+  if (TE_STEM[last] && isTe(ending)) {
+    const ends = head === 'い' && last === 'っ' ? ['く'] : TE_STEM[last];
+    for (const u of ends) {
+      const w = kanjiVerb(d, head + u, u);
+      if (w) return w.slice(0, -1) + last;
+    }
+  }
+  // Ichidan verbs: たべ+ます -> 食べる -> 食べます
+  return ichidan();
+}
+// A whole conjugated verb, like たべました or よんでいます, or null.
+function conjugated(piece, d) {
+  for (const e of [...ENDINGS, ...DE_ENDINGS]) {
+    // The する forms only follow nouns (勉強します), not verbs.
+    if (piece.length <= e.length || !piece.endsWith(e) || e.startsWith('し')) continue;
+    const stem = verbStem(piece.slice(0, -e.length), e, d);
+    if (stem) return stem + e;
+  }
+  return null;
+}
 let kanaSetCache;
 const learned = new Map();
 const kanaSetOf = (d) => (kanaSetCache ??= new Set(d.kana || []));
@@ -28,9 +72,12 @@ function segment(text, d, kanaSet) {
       const piece = text.slice(i, j);
       let cost = null;
       let out = piece;
+      let verb;
       if (PARTICLES.has(piece)) cost = 0.9;
+      else if (ENDINGS.has(piece)) cost = 0.5;
       else if (kanaSet.has(piece)) cost = 1;
       else if (d.words[piece]) { cost = 1; out = d.words[piece][0]; }
+      else if ((verb = conjugated(piece, d))) { cost = 0.8; out = verb; }
       else if (j === i + 1) cost = 2.5; // a lone character nothing knows
       if (cost === null) continue;
       const c = best[i].cost + cost;
@@ -107,8 +154,15 @@ export function createIme({ textarea, bar, isActive, onChange }) {
         if (words.length) { words.forEach((w) => push(w, n)); (d.single[part] || '').split('').slice(0, 4).forEach((k) => push(k, n)); break; }
       }
     }
-    push(toKatakana(kana), kana.length);
-    push(kana, kana.length);
+    // 1. the best guess for the whole thing, with kanji and kana where they belong,
+    // 2. all in hiragana, 3. all in katakana, then everything else.
+    const best = list.find((c) => c.len === kana.length);
+    const front = [...new Set([best?.text, kana, toKatakana(kana)].filter(Boolean))];
+    for (const text of front) {
+      const i = list.findIndex((c) => c.text === text);
+      if (i >= 0) list.splice(i, 1);
+    }
+    list.unshift(...front.map((text) => ({ text, len: kana.length })));
     // While the keyboard is composing, only whole-word suggestions make sense.
     const usable = comp.raw === kana.length ? list : list.filter((c) => c.len === kana.length);
     candidates = usable.slice(0, 14);

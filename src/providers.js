@@ -155,8 +155,8 @@ export function setProviderField(provider, field, value) {
 /** Colour of a privacy tag: green private, red not private, purple hides you, blue open source. */
 export function privacyTone(text) {
   const t = text.toLowerCase();
-  if (t.startsWith('fully private')) return 'green';
-  if (t.startsWith('not private')) return 'red';
+  if (t.startsWith('fully private') || t === 'on your device' || t === 'your own server') return 'green';
+  if (t.startsWith('not private') || t.endsWith('not private')) return 'red';
   if (t.startsWith('hides you')) return 'purple';
   if (t.includes('open source') || t.includes('non-profit')) return 'blue';
   return '';
@@ -220,7 +220,7 @@ async function google(text, sl, tl, signal) {
 /* ---------------- Mozhi privacy servers ---------------- */
 const MOZHI_CODE = {
   google: {},
-  duckduckgo: { iw: 'he', jw: 'jv', 'zh-CN': 'zh-Hans', 'zh-TW': 'zh-Hant', no: 'nb', tl: 'fil' },
+  duckduckgo: { iw: 'he', jw: 'jv', 'zh-CN': 'zh', no: 'nb', tl: 'fil' },
   mymemory: { iw: 'he', jw: 'jv' },
   libre: { iw: 'he', 'zh-CN': 'zh', 'zh-TW': 'zt', jw: 'jv', no: 'nb' },
 };

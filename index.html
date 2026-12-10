@@ -55,8 +55,20 @@
                 <button class="icon-btn" type="button" id="listen-src" aria-label="Listen" hidden></button>
                 <button class="icon-btn ime-toggle" type="button" id="ime-toggle" aria-pressed="true" title="Type romaji to write Japanese" hidden>あ</button>
                 <button class="icon-btn" type="button" id="draw-btn" aria-label="Draw a character" aria-expanded="false" aria-controls="draw-pop" title="Draw a kanji or kana" hidden></button>
+                <button class="kanji-btn" type="button" id="src-kanji" lang="ja" aria-label="Kanji in your text" aria-expanded="false" aria-controls="src-kanji-pop" hidden>漢字</button>
               </div>
               <span class="count" id="count">0 / 5,000</span>
+            </div>
+            <div class="info-pop src-kanji-pop" id="src-kanji-pop" role="dialog" aria-label="Kanji in your text" hidden>
+              <div class="info-head">
+                <h3 id="src-kanji-title">Kanji in your text</h3>
+                <button class="icon-btn" type="button" id="src-kanji-close" aria-label="Close"></button>
+              </div>
+              <div class="info-body">
+                <p class="info-empty" id="src-kanji-empty" hidden></p>
+                <ul class="jp-kanji" id="src-kanji-list"></ul>
+                <p class="jp-credit" id="src-kanji-credit"></p>
+              </div>
             </div>
             <div class="draw-pop" id="draw-pop" role="dialog" aria-label="Draw a character" hidden>
               <div class="info-head">
@@ -93,7 +105,7 @@
               <div class="foot-right">
                 <button class="ask-ai-btn" type="button" id="ask-ai" aria-label="Ask AI about this translation" aria-expanded="false" aria-controls="ai-panel"></button>
                 <button class="icon-btn" type="button" id="copy" aria-label="Copy translation"></button>
-                <button class="icon-btn" type="button" id="info" aria-label="More about this translation" aria-expanded="false" aria-controls="info-pop"></button>
+                <button class="kanji-btn" type="button" id="info" lang="ja" aria-label="Kanji in this translation" aria-expanded="false" aria-controls="info-pop" hidden>漢字</button>
               </div>
             </div>
             <div class="info-pop" id="info-pop" role="dialog" aria-label="About this translation" hidden>

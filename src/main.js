@@ -5,10 +5,11 @@ import './style.css';
 import { LANGUAGES, nameOf } from './languages.js';
 import { speak, stop as stopSpeech, prepare as prepareSpeech, warmUp, VOICE_GROUPS, getChoices, setChoice } from './speech.js';
 import { icon } from './icons.js';
-import { hasKanji, readingOf, kanjiMeanings } from './japanese.js';
+import { hasKanji, isKanji, readingOf, kanjiMeanings } from './japanese.js';
+import { hanziMeanings } from './chinese.js';
 import { createIme } from './ime.js';
 import { createDraw } from './draw.js';
-import { AI_MODELS, getAiSettings, useAiModel, setDefaultAi, setAiField, isDefaultAi, currentAiLabel, aiReady, chat, testAi, systemPrompt, AiError } from './ai.js';
+import { AI_MODELS, getAiSettings, useAiModel, setDefaultAi, setAiField, isDefaultAi, currentAiLabel, aiReady, chat, testAi, systemPrompt, AiError, onBrowserModelStatus } from './ai.js';
 import { PROVIDER_GROUPS, privacyTone, getProviderSettings, useProvider, setDefaultProvider, setProviderField, fieldKey, logoFor, providerName, translateText, isProviderError } from './providers.js';
 
 const $ = (id) => document.getElementById(id);
@@ -54,7 +55,6 @@ const el = {
 };
 
 /* ---------------- Static icons ---------------- */
-el.info.innerHTML = icon('info');
 el.infoClose.innerHTML = icon('close');
 el.swap.innerHTML = icon('swap');
 el.clear.innerHTML = icon('close');
@@ -483,6 +483,7 @@ function showResult(text, meta) {
     el.tgtFoot.hidden = false;
   }
   renderJapanese(text, meta);
+  srcChars.update(); // the source language may just have been detected
   schedulePrepare(text, meta);
   syncUrl();
 }
@@ -507,8 +508,7 @@ let jpSeq = 0;
 async function renderJapanese(text, meta) {
   const my = ++jpSeq;
   const japanese = !!(text && meta && meta.tl === 'ja' && hasKanji(text));
-  el.jpKanji.replaceChildren();
-  renderInfo();
+  tgtChars.update();
   if (!japanese) {
     el.jpExtra.hidden = true;
     return;
@@ -516,31 +516,6 @@ async function renderJapanese(text, meta) {
   el.jpExtra.hidden = false;
   el.jpReading.textContent = 'Loading reading…';
   el.jpReading.classList.add('is-loading');
-
-  kanjiMeanings(text).then((list) => {
-    if (my !== jpSeq) return;
-    el.jpKanji.replaceChildren(...list.map(({ kanji, meanings }) => {
-      const li = document.createElement('li');
-      const k = document.createElement('span');
-      k.className = 'jp-k';
-      k.lang = 'ja';
-      k.textContent = kanji;
-      const m = document.createElement('span');
-      m.className = 'jp-m';
-      m.textContent = meanings[0] || 'no meaning listed';
-      li.append(k, ' - ', m);
-      if (meanings.length > 1) {
-        const more = document.createElement('span');
-        more.className = 'jp-more';
-        more.textContent = ', ' + meanings.slice(1).join(', ');
-        li.append(more);
-      }
-      return li;
-    }));
-    renderInfo();
-  }).catch(() => {
-    if (my === jpSeq) el.jpKanji.replaceChildren();
-  });
 
   try {
     let reading;
@@ -556,41 +531,115 @@ async function renderJapanese(text, meta) {
   }
 }
 
-/* ---------------- Info pop-up (lower right of the translation) ---------------- */
-function renderInfo() {
-  const japanese = !!(state.result && state.resultFor && state.resultFor.tl === 'ja' && hasKanji(state.result));
-  el.infoTitle.textContent = japanese ? 'Kanji in this translation' : 'About this translation';
-  el.jpKanji.hidden = !japanese;
-  el.jpCredit.hidden = !japanese;
-  el.infoEmpty.hidden = japanese;
-  if (!japanese) {
-    el.infoEmpty.textContent = state.resultFor && state.resultFor.tl === 'ja'
-      ? 'This translation has no kanji to explain.'
-      : 'When you translate into Japanese, the meaning of each kanji shows here.';
+/* ---------------- 漢字: the characters and their meanings ----------------
+ * A 漢字 button shows when Japanese or Chinese is chosen, under the text you
+ * write and under the translation. Japanese uses KANJIDIC, Chinese Unihan. */
+const hanLang = (code) => (code === 'ja' ? 'ja' : code === 'zh-CN' || code === 'zh-TW' ? 'zh' : null);
+
+function charItem({ kanji, reading, meanings }, lang) {
+  const li = document.createElement('li');
+  const k = document.createElement('span');
+  k.className = 'jp-k';
+  k.lang = lang === 'zh' ? 'zh' : 'ja';
+  k.textContent = kanji;
+  li.append(k);
+  if (reading) {
+    const r = document.createElement('span');
+    r.className = 'jp-more';
+    r.textContent = ` ${reading}`;
+    li.append(r);
   }
+  const m = document.createElement('span');
+  m.className = 'jp-m';
+  m.textContent = meanings[0] || 'no meaning listed';
+  li.append(' - ', m);
+  if (meanings.length > 1) {
+    const more = document.createElement('span');
+    more.className = 'jp-more';
+    more.textContent = ', ' + meanings.slice(1).join(', ');
+    li.append(more);
+  }
+  return li;
 }
 
-function openInfo() {
-  renderInfo();
-  el.infoPop.hidden = false;
-  el.info.classList.add('is-on');
-  el.info.setAttribute('aria-expanded', 'true');
+function charPop(o) {
+  let seq = 0;
+  const isOpen = () => !o.pop.hidden;
+  async function render() {
+    const my = ++seq;
+    const lang = hanLang(o.lang());
+    const text = o.text() || '';
+    const zh = lang === 'zh';
+    const word = zh ? 'Chinese characters' : 'Kanji';
+    o.title.textContent = `${word} ${o.where}`;
+    o.button.setAttribute('aria-label', `${word} ${o.where}`);
+    o.button.lang = zh ? 'zh' : 'ja';
+    o.credit.textContent = zh
+      ? 'Pinyin and meanings: Unihan database (Unicode).'
+      : 'Kanji meanings: KANJIDIC (EDRDG, CC BY-SA 4.0).';
+    const any = !!lang && [...text].some(isKanji);
+    o.list.hidden = !any;
+    o.credit.hidden = !any;
+    o.empty.hidden = any;
+    if (!any) {
+      o.list.replaceChildren();
+      o.empty.textContent = o.emptyText(zh);
+      return;
+    }
+    let items = [];
+    try { items = await (zh ? hanziMeanings(text) : kanjiMeanings(text)); } catch { /* table not loaded */ }
+    if (my !== seq) return;
+    o.list.replaceChildren(...items.map((it) => charItem(it, lang)));
+  }
+  function open() {
+    render();
+    o.pop.hidden = false;
+    o.button.classList.add('is-on');
+    o.button.setAttribute('aria-expanded', 'true');
+  }
+  function close() {
+    o.pop.hidden = true;
+    o.button.classList.remove('is-on');
+    o.button.setAttribute('aria-expanded', 'false');
+  }
+  o.button.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (isOpen()) close(); else open();
+  });
+  o.close.innerHTML = icon('close');
+  o.close.addEventListener('click', close);
+  document.addEventListener('click', (e) => {
+    if (isOpen() && !o.pop.contains(e.target) && !o.button.contains(e.target)) close();
+  });
+  return {
+    isOpen,
+    close,
+    /** Shows the button for Japanese and Chinese, and refreshes an open pop-up. */
+    update() {
+      o.button.hidden = !hanLang(o.lang());
+      if (o.button.hidden) close();
+      else if (isOpen()) render();
+    },
+  };
 }
 
-function closeInfo() {
-  el.infoPop.hidden = true;
-  el.info.classList.remove('is-on');
-  el.info.setAttribute('aria-expanded', 'false');
-}
-
-el.info.addEventListener('click', (e) => {
-  e.stopPropagation();
-  if (el.infoPop.hidden) openInfo(); else closeInfo();
+const tgtChars = charPop({
+  button: el.info, pop: el.infoPop, close: el.infoClose, title: el.infoTitle,
+  empty: el.infoEmpty, list: el.jpKanji, credit: el.jpCredit,
+  where: 'in this translation',
+  lang: () => state.tl,
+  text: () => (state.resultFor && state.resultFor.tl === state.tl ? state.result : ''),
+  emptyText: (zh) => `This translation has no ${zh ? 'Chinese characters' : 'kanji'} to explain.`,
 });
-el.infoClose.addEventListener('click', closeInfo);
-document.addEventListener('click', (e) => {
-  if (!el.infoPop.hidden && !el.infoPop.contains(e.target) && !el.info.contains(e.target)) closeInfo();
+const srcChars = charPop({
+  button: $('src-kanji'), pop: $('src-kanji-pop'), close: $('src-kanji-close'), title: $('src-kanji-title'),
+  empty: $('src-kanji-empty'), list: $('src-kanji-list'), credit: $('src-kanji-credit'),
+  where: 'in your text',
+  lang: () => (state.sl === 'auto' ? state.detected : state.sl),
+  text: () => el.source.value,
+  emptyText: (zh) => `Write ${zh ? 'Chinese' : 'Japanese'} with ${zh ? 'characters' : 'kanji'}, and their meanings show here.`,
 });
+const closeInfo = () => tgtChars.close();
 
 /* ---------------- Source input ---------------- */
 // The text box grows with the text. The page never gets taller than the screen:
@@ -609,6 +658,7 @@ function onInput(translateNow = true) {
   el.clear.hidden = len === 0;
   el.listenSrc.hidden = len === 0;
   autosize();
+  srcChars.update();
   if (translateNow) requestTranslation();
 }
 
@@ -678,6 +728,8 @@ imeToggle.addEventListener('click', () => {
   el.source.focus();
 });
 function updateJapaneseTools() {
+  srcChars.update();
+  tgtChars.update();
   const ja = state.sl === 'ja';
   imeToggle.hidden = !ja;
   drawBtn.hidden = !ja;
@@ -910,7 +962,8 @@ el.swap.addEventListener('click', swap);
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (draw.isOpen()) closeDraw();
-    else if (!el.infoPop.hidden) closeInfo();
+    else if (tgtChars.isOpen()) closeInfo();
+    else if (srcChars.isOpen()) srcChars.close();
     else if (state.drawer) closeDrawer();
     else if (state.picker) closePicker();
     else if (ai.open) closeAi();
@@ -924,7 +977,7 @@ function renderAiModels() {
   const settings = getAiSettings();
   const intro = document.createElement('p');
   intro.className = 'voices-intro';
-  intro.textContent = 'Choose the AI you chat with when you tap “Ask AI”. Tapping a model uses it for this visit; “Make default” uses it every time you open the page. Your API keys are kept in this browser only and are sent only to the service they belong to. Online AI services see what you ask them; Ollama runs on your own computer.';
+  intro.textContent = 'Choose the AI you chat with when you tap “Ask AI”. Tapping a model uses it for this visit; “Make default” uses it every time you open the page. Your API keys are kept in this browser only and are sent only to the service they belong to. They’re ordered from most to least private: Ollama and the model in your browser keep everything on your own devices; online AI services see what you ask them.';
 
   const sec = document.createElement('section');
   sec.className = 'voice-group';
@@ -1001,11 +1054,13 @@ function renderAiModels() {
       const test = document.createElement('button');
       test.type = 'button';
       test.className = 'text-btn';
-      test.textContent = m.fields.some((f) => f.listModels) ? 'Test & load models' : 'Test connection';
+      test.textContent = m.id === 'browser' ? 'Download & test' : m.fields.some((f) => f.listModels) ? 'Test & load models' : 'Test connection';
       test.addEventListener('click', async () => {
         test.disabled = true;
         try {
+          if (m.id === 'browser') onBrowserModelStatus((t) => t && toast(t));
           const names = await testAi(m.id);
+          if (names === null) { toast('The AI model is ready in your browser'); return; }
           const list = form.querySelector('datalist');
           if (list) {
             list.replaceChildren(...names.map((n) => Object.assign(document.createElement('option'), { value: n })));
@@ -1056,8 +1111,8 @@ aiEl.send.innerHTML = icon('send');
 const SUGGESTIONS = [
   'Explain this translation',
   'Is this translation natural?',
-  'Give me other ways to say it',
-  'Explain the words and grammar',
+  'Did I write it correctly?',
+  'Explain the grammar',
 ];
 
 function aiContextNow() {
@@ -1106,7 +1161,7 @@ function renderAiChat() {
     const note = document.createElement('div');
     note.className = 'ai-note';
     const p = document.createElement('p');
-    p.textContent = `To chat, add your ${currentAiLabel().name} API key first, or pick Ollama on your own computer.`;
+    p.textContent = `To chat, add your ${currentAiLabel().name} API key first, or pick a model that needs no key.`;
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'text-btn';
@@ -1184,6 +1239,8 @@ async function sendToAi(text) {
   ai.controller = controller;
   setAiBusy(true);
   let answer = '';
+  // The model in the browser may first have to be downloaded: show how far along it is.
+  onBrowserModelStatus((t) => { if (!answer) bubble.textContent = t; });
   try {
     const full = await chat({
       system: systemPrompt(ai.context),

@@ -301,4 +301,52 @@ if (!existsSync(join(bergamotOut, 'registry-remote.json'))) {
   }
 }
 
+// 9. Chinese: pinyin and English meanings per character, from the Unicode
+//    Unihan database (Unicode License v3). Downloaded once while building.
+{
+  const hanziFile = join(root, 'src', 'generated', 'hanzi-meanings.json');
+  const zipFile = join(root, '.cache', 'Unihan.zip');
+  await downloadOnce('https://www.unicode.org/Public/UCD/latest/ucd/Unihan.zip', zipFile);
+  // Take Unihan_Readings.txt out of the zip (find its entry in the central directory).
+  const { inflateRawSync } = await import('node:zlib');
+  const zip = readFileSync(zipFile);
+  let readings = null;
+  const end = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  let p = zip.readUInt32LE(end + 16);
+  for (let n = zip.readUInt16LE(end + 10); n > 0; n--) {
+    const method = zip.readUInt16LE(p + 10);
+    const size = zip.readUInt32LE(p + 20);
+    const nameLen = zip.readUInt16LE(p + 28);
+    const extraLen = zip.readUInt16LE(p + 30);
+    const commentLen = zip.readUInt16LE(p + 32);
+    const local = zip.readUInt32LE(p + 42);
+    const name = zip.subarray(p + 46, p + 46 + nameLen).toString('utf8');
+    if (name.endsWith('Unihan_Readings.txt')) {
+      const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
+      const data = zip.subarray(start, start + size);
+      readings = (method === 8 ? inflateRawSync(data) : data).toString('utf8');
+      break;
+    }
+    p += 46 + nameLen + extraLen + commentLen;
+  }
+  if (!readings) throw new Error('Unihan_Readings.txt not found in Unihan.zip');
+  const pinyin = {};
+  const defs = {};
+  for (const line of readings.split('\n')) {
+    const m = line.match(/^U\+([0-9A-F]+)\t(kMandarin|kDefinition)\t(.+)$/);
+    if (!m) continue;
+    const ch = String.fromCodePoint(parseInt(m[1], 16));
+    if (m[2] === 'kMandarin') pinyin[ch] = m[3].split(' ')[0];
+    else defs[ch] = m[3].split(';').map((s) => s.trim()).filter(Boolean).slice(0, 3);
+  }
+  // Characters with a Mandarin reading and a meaning, leaving out the very rare
+  // ones outside the main blocks: [pinyin, meaning, ...].
+  const hanzi = {};
+  for (const ch of Object.keys(pinyin)) {
+    if (defs[ch] && ch.codePointAt(0) < 0x20000) hanzi[ch] = [pinyin[ch], ...defs[ch]];
+  }
+  writeFileSync(hanziFile, JSON.stringify(hanzi));
+  console.log(`Chinese: ${Object.keys(hanzi).length} characters with pinyin and meanings`);
+}
+
 console.log(`prepared ${Object.keys(table).length} kanji meanings, the reading dictionary and ${new Set(Object.values(voices)).size} offline voices`);

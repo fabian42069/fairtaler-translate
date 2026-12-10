@@ -6,7 +6,7 @@
 // served to the app as if it were part of it. Only files are downloaded;
 // nothing you type is ever sent.
 const REMOTE = 'https://fabian42069.codeberg.page/fairtaler-translate/';
-const HEAVY = /^(bergamot\/models|kokoro|piper|kuromoji\/dict)\//; // keep in sync with scripts/slim-android.mjs
+const HEAVY = /^(bergamot\/models|kokoro|piper|kuromoji\/dict|webllm)\//; // keep in sync with scripts/slim-android.mjs
 const CACHE = 'fairtaler-files-v1';
 
 self.addEventListener('install', () => self.skipWaiting());

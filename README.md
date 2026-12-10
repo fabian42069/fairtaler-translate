@@ -26,8 +26,8 @@ Nothing to install, works in any modern browser. The first start takes a little 
 
 ## What it does
 - **Translate offline** (Mozilla's translator, your text never leaves your device), or choose an online source: Google, Google via a privacy proxy, DuckDuckGo, MyMemory, Apertium, LibreTranslate or Ollama.
-- **Japanese help:** readings and romaji, type in romaji to write Japanese, draw kanji/kana by hand.
-- **Ask AI:** chat about your translation when the machine translator misses context: is it natural, what else could I say, what does this word mean? Choose Mistral AI (default), Claude, ChatGPT or Ollama on your own computer; you use your own API key, kept only on your device.
+- **Japanese and Chinese help:** readings and romaji, type in romaji to write Japanese, draw kanji/kana by hand, and a 漢字 button that shows the meaning of every kanji or Chinese character (with pinyin), in your text and in the translation.
+- **Ask AI:** chat about your translation when the machine translator misses context, or let it check what you wrote to practise your grammar. Choose Ollama on your own computer or server (default), a small model that runs right in your browser (no account, nothing leaves your device), Mistral AI, Claude or ChatGPT; online services use your own API key, kept only on your device.
 - **Listen** with natural offline voices.
 
 <details>

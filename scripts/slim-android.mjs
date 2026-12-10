@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const assets = join(root, 'mobile', 'android', 'app', 'src', 'main', 'assets', 'public');
 if (!existsSync(join(assets, 'index.html'))) throw new Error('Run "npx cap sync android" first');
-for (const dir of ['bergamot/models', 'kokoro', 'piper', 'kuromoji/dict']) {
+for (const dir of ['bergamot/models', 'kokoro', 'piper', 'kuromoji/dict', 'webllm']) {
   rmSync(join(assets, dir), { recursive: true, force: true });
   console.log('left out of the APK (downloaded on first use):', dir);
 }

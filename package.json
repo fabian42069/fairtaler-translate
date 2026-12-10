@@ -1,7 +1,7 @@
 {
   "name": "fairtaler-translate",
   "private": true,
-  "version": "1.0.8",
+  "version": "1.0.9",
   "type": "module",
   "scripts": {
     "build": "node scripts/prepare.mjs && vite build",
@@ -12,6 +12,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
     "@fontsource/roboto": "^5.1.0",
+    "@mlc-ai/web-llm": "^0.2.89",
     "wanakana": "^5.3.1"
   },
   "devDependencies": {
